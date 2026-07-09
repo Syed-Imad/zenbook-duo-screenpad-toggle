@@ -16,6 +16,10 @@ from gi.repository import Gio, GLib
 BUS_NAME = "org.gnome.Mutter.DisplayConfig"
 OBJ_PATH = "/org/gnome/Mutter/DisplayConfig"
 SCALE = 1.6666666269302368
+# eDP-1 (main) and eDP-2 (ScreenPad) are stacked vertically in the chassis,
+# not side by side -- eDP-2 sits physically below eDP-1. Its y-offset is
+# eDP-1's logical height: 1800 physical px / 1.6666666269302368 scale = 1080.
+EDP2_Y_OFFSET = 1080
 
 
 def get_proxy():
@@ -44,7 +48,7 @@ def build_logical_monitors(monitors, screenpad_on: bool):
     logical = [(0, 0, SCALE, 0, True, [("eDP-1", edp1_mode, {})])]
     if screenpad_on:
         edp2_mode = preferred_mode(monitors, "eDP-2")
-        logical.append((1728, 0, SCALE, 0, False, [("eDP-2", edp2_mode, {})]))
+        logical.append((0, EDP2_Y_OFFSET, SCALE, 0, False, [("eDP-2", edp2_mode, {})]))
     return logical
 
 

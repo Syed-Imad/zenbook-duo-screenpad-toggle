@@ -76,8 +76,9 @@ on Ubuntu's GNOME desktop.
 ## Adapting this for a different device
 
 The vendor:product ID (`0b05:1b2c`), the connector names (`eDP-1`/`eDP-2`),
-the resolution (`2880x1800@120.000`), and the layout offsets (`1728, 0`)
-are all specific to this exact laptop model. To adapt this project:
+the resolution (`2880x1800@120.000`), and the layout offset (`EDP2_Y_OFFSET
+= 1080`, since the two panels are stacked vertically, not side by side) are
+all specific to this exact laptop model. To adapt this project:
 
 1. Find your device's vendor:product ID with `journalctl -k | grep -i
    idVendor` while plugging/unplugging it — see

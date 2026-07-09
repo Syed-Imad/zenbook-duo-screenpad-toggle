@@ -166,6 +166,30 @@ Both the corruption bug *and* the "harmless" dialog-flash annoyance from
 wrong turn #3 traced back to the exact same unnecessary line of code.
 Removing it fixed both at once.
 
+## A smaller bug, after everything else was fixed: wrong screen position
+
+Once the D-Bus mechanics were solid, a different problem showed up: the
+ScreenPad turned on and off correctly, but appeared *beside* the main
+screen instead of *below* it — even though the two panels are physically
+stacked vertically in the chassis.
+
+The cause: the coordinates used in `apply-screenpad.py` (`x=1728, y=0`,
+placing the ScreenPad to the right) were copied from a `monitors.xml`
+snapshot captured earlier during manual testing, without checking that the
+captured arrangement was actually correct. GNOME had defaulted to a
+side-by-side layout when the screen was re-enabled through Settings during
+that test, and that default got baked into the script as if it were
+ground truth. The very first `monitors.xml` read at the start of this
+project (before anything was changed) actually had the right answer the
+whole time — `eDP-2` at `x=0, y=1080`, stacked below `eDP-1` — it just
+wasn't the one that got copied into the code.
+
+**Lesson**: a config captured from a live system is a *fact about what
+happened to be configured at that moment*, not necessarily a *correct*
+target state. Verify it against physical/independent reality (in this
+case, the fact that the two screens are physically stacked, not side by
+side) before hardcoding it as the source of truth.
+
 ## Final state
 
 - `apply-screenpad.py` makes exactly one `ApplyMonitorsConfig` call per
