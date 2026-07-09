@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Exec=/bin/bash -c '$HOME/.local/bin/screenpad-toggle.sh'
+Hidden=false
+NoDisplay=false
+X-GNOME-Autostart-enabled=true
+Name=ScreenPad Keyboard Toggle
+Comment=Toggle ScreenPad based on Zenbook Duo keyboard dock state
