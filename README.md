@@ -154,39 +154,80 @@ gdbus introspect --session \
   screen didn't change and querying the state back showed the old config
   still active.
 
-### What actually works
+### Wrong turn #3: chaining TEMPORARY then PERSISTENT to "confirm" it
 
-Empirically (tested live, repeatedly, on this machine): a **bare**
-`PERSISTENT` call is a no-op unless it's confirming a config that was *just*
-applied with `TEMPORARY` (or `VERIFY`) moments earlier — mirroring exactly
-what the "Keep Changes" button in Settings does internally: it doesn't
-invent a new config, it confirms the one already live from the temporary
-apply. So the working sequence is:
+The next reasonable-looking guess: a **bare** `PERSISTENT` call is a no-op
+(confirmed by testing — no error, but nothing changes) unless it's
+confirming a config that was *just* applied with `TEMPORARY` moments
+earlier, mirroring what the "Keep Changes" button in Settings does
+internally. So: apply `TEMPORARY`, immediately re-fetch a fresh `serial`,
+then apply the same layout again with `PERSISTENT`.
+
+This looked like it worked at first, and would flash GNOME's "keep these
+display settings?" dialog while doing it. But it turned out to be **actively
+harmful**: repeated testing showed the `PERSISTENT` confirm step reliably
+corrupted the 1-screen-to-2-screen transition specifically — Mutter would
+silently collapse the second logical monitor back onto `eDP-1` (the primary
+panel), producing a broken duplicated output instead of a real second
+screen, confirmed by reading the live state back via `GetCurrentState` right
+after each step. Going from 2 screens down to 1 worked fine every time;
+going from 1 up to 2 broke almost every time. Chasing this cost real time
+and, at one point, briefly wedged Mutter badly enough that recovering it
+needed a full logout/login (Wayland has no per-app "restart the compositor"
+the way X11's `Alt+F2, r` did).
+
+### What actually works: TEMPORARY, alone, nothing else
+
+The fix was to stop trying to "confirm" anything. A **lone `TEMPORARY`
+call**, with no follow-up `PERSISTENT` call at all:
 
 1. Fetch a fresh `serial` via `GetCurrentState`.
-2. Call `ApplyMonitorsConfig` with method `1` (TEMPORARY) — applies live.
-3. Fetch a fresh `serial` again.
-4. Immediately call `ApplyMonitorsConfig` again with method `2`
-   (PERSISTENT), using the same target layout.
+2. Call `ApplyMonitorsConfig` once, with method `1` (TEMPORARY).
 
-This reliably applies the change and makes it stick (survives well past the
-normal ~20s revert window) without requiring you to click anything.
+That's it. Verified by direct testing: this applies correctly for both
+directions (1↔2 screens), holds indefinitely (checked well past the ~20s
+window GNOME normally uses for its "keep these settings?" auto-revert), and
+critically — **never shows that confirmation dialog at all**. That dialog
+turns out to be a courtesy feature of the *Settings app itself*, not
+something Mutter enforces on every config change; since nothing here goes
+through Settings or calls `PERSISTENT`, there's nothing to trigger it.
+Both the corruption and the dialog trace back to that one unnecessary call.
 
-**One known cosmetic issue:** GNOME Shell still briefly flashes its "keep
-these display settings?" dialog during this sequence, even though the
-change already took effect and persists without any click. This appears to
-be a hardcoded notification whenever an external process changes display
-config via D-Bus — we haven't found an official way to suppress it. It's
-harmless (doesn't block anything, doesn't require interaction) but not
-perfectly invisible. See [Known issues](#known-issues).
+See `apply-screenpad.py`'s `apply()` for the final, working, much shorter
+version of this.
 
 ## Files in this repo
 
 | File | Purpose |
 |---|---|
-| `bin/apply-screenpad.py` | Talks to Mutter over D-Bus. Takes `on` or `off`, applies the corresponding two-monitor layout using the TEMPORARY→PERSISTENT sequence above. |
-| `bin/screenpad-toggle.sh` | The background loop. Polls `lsusb -d 0b05:1b2c` every 2s, debounces state changes, calls `apply-screenpad.py` when the dock state actually changes. Logs to `~/.local/state/screenpad-toggle.log`. |
+| `bin/apply-screenpad.py` | Talks to Mutter over D-Bus. `on`/`off` apply the corresponding layout with a lone TEMPORARY call (see above). `status` reads back the *actual* live state, used for drift detection. |
+| `bin/screenpad-toggle.sh` | The background loop. Polls `lsusb -d 0b05:1b2c` every 2s, debounces state changes, and reconciles the live ScreenPad state against what the dock state implies — see [Level-triggered, with a safety cap](#level-triggered-with-a-safety-cap) below. Logs to `~/.local/state/screenpad-toggle.log`. |
 | `autostart/screenpad-toggle.desktop` | An [XDG autostart entry](https://specifications.freedesktop.org/autostart-spec/autostart-spec-latest.html) — this is literally what Ubuntu's "Startup Applications" GUI creates under the hood when you add a program through it. Drop it in `~/.config/autostart/` and the toggle script starts automatically on login. |
+
+## Level-triggered, with a safety cap
+
+The daemon doesn't just react to USB dock/undock *events* — every poll cycle
+it also checks whether the ScreenPad's actual live state (queried fresh via
+`apply-screenpad.py status`) matches what the current dock state says it
+should be, and corrects if they've drifted apart. This matters because
+plenty of things can change the display config without a dock/undock event
+firing at all: someone flipping it manually in Settings, a suspend/resume
+reprobe, another script. That's the difference between **edge-triggered**
+(react only to a state *change*, like a doorbell — press it, it rings once)
+and **level-triggered** (continuously check reality against the target and
+correct regardless of *why* it drifted, like a thermostat). Pure
+edge-triggering would let that kind of drift sit uncorrected indefinitely.
+
+The catch: a correction isn't guaranteed to visibly land the instant it's
+sent. Retrying on every single 2-second poll while a correction is still
+settling turned one real mismatch into a rapid-fire loop that spammed
+GNOME's confirmation dialog and contributed to wedging Mutter's state during
+development (see the D-Bus section above). So corrections now have a
+cooldown after each attempt, and give up after a few consecutive failures
+for the same mismatch rather than retrying forever — logged, and left alone
+until the next real dock/undock transition resets the retry budget. See the
+`CORRECTION_COOLDOWN` / `MAX_CONSECUTIVE_CORRECTIONS` constants in
+`screenpad-toggle.sh`.
 
 ## Installation
 
@@ -224,11 +265,11 @@ are all specific to this exact laptop model. To adapt this project:
 
 ## Known issues
 
-- **Confirmation dialog flash.** As described above, GNOME Shell briefly
-  shows its display-settings confirmation UI on every toggle, even though
-  no interaction is required and the change persists correctly. Not yet
-  resolved — if you find the mechanism to suppress it, contributions
-  welcome.
+None currently open. Earlier development hit a confirmation-dialog flash
+and a Mutter state-corruption bug, both traced to the same root cause (an
+unnecessary `PERSISTENT` confirm call) and resolved — see
+[What actually works](#what-actually-works-temporary-alone-nothing-else)
+above.
 
 ## Background reading if you're new to this (like I was)
 
@@ -243,3 +284,9 @@ are all specific to this exact laptop model. To adapt this project:
 - **XDG autostart** — the standard (desktop-environment-agnostic) way to
   make a program launch automatically on login: drop a `.desktop` file in
   `~/.config/autostart/`.
+- **Edge- vs level-triggered control loops** — a general systems concept,
+  not specific to Linux. Edge-triggered reacts once to a *change*; missing
+  the event means missing the correction. Level-triggered continuously
+  checks reality against the target state and self-corrects regardless of
+  why it drifted, at the cost of needing safety limits (like the retry cap
+  here) so a stuck correction doesn't retry forever.

@@ -37,7 +37,6 @@ def preferred_mode(monitors, connector):
 
 
 METHOD_TEMPORARY = 1
-METHOD_PERSISTENT = 2
 
 
 def build_logical_monitors(monitors, screenpad_on: bool):
@@ -50,27 +49,48 @@ def build_logical_monitors(monitors, screenpad_on: bool):
 
 
 def apply(screenpad_on: bool):
+    # Earlier version of this function chained TEMPORARY then an immediate
+    # PERSISTENT "confirm" call, on the theory that a lone PERSISTENT call
+    # is a no-op without a pending TEMPORARY config to confirm. That combo
+    # turned out to reliably corrupt the 1->2 monitor transition: mutter
+    # would silently collapse the second logical monitor back onto eDP-1
+    # (a duplicated/mirrored output) right at the PERSISTENT step, even
+    # with a freshly re-fetched serial. Confirmed via direct testing:
+    # TEMPORARY alone applies correctly, holds past the ~20s window GNOME
+    # normally uses for "keep these settings?" auto-revert, and -- for a
+    # config applied by an external D-Bus client rather than through
+    # gnome-control-center's own confirmation UI -- never actually shows
+    # or needs that confirmation dialog at all. So: TEMPORARY only.
     proxy = get_proxy()
+    result = proxy.call_sync("GetCurrentState", None, Gio.DBusCallFlags.NONE, -1, None)
+    serial, monitors, _logical_monitors, _properties = result.unpack()
+    logical = build_logical_monitors(monitors, screenpad_on)
+    variant = GLib.Variant(
+        "(uua(iiduba(ssa{sv}))a{sv})",
+        (serial, METHOD_TEMPORARY, logical, {"layout-mode": GLib.Variant("u", 1)}),
+    )
+    proxy.call_sync("ApplyMonitorsConfig", variant, Gio.DBusCallFlags.NONE, -1, None)
 
-    # A lone PERSISTENT call is a silent no-op on this mutter version --
-    # it only takes effect as a *confirmation* of an already-pending
-    # TEMPORARY config (mirrors what GNOME's own "Keep Changes" button
-    # does). So: apply TEMPORARY first, then immediately re-confirm with
-    # PERSISTENT using a freshly fetched serial. This applies instantly
-    # and skips the "keep these display settings?" dialog.
-    for method in (METHOD_TEMPORARY, METHOD_PERSISTENT):
-        result = proxy.call_sync("GetCurrentState", None, Gio.DBusCallFlags.NONE, -1, None)
-        serial, monitors, _logical_monitors, _properties = result.unpack()
-        logical = build_logical_monitors(monitors, screenpad_on)
-        variant = GLib.Variant(
-            "(uua(iiduba(ssa{sv}))a{sv})",
-            (serial, method, logical, {"layout-mode": GLib.Variant("u", 1)}),
-        )
-        proxy.call_sync("ApplyMonitorsConfig", variant, Gio.DBusCallFlags.NONE, -1, None)
+
+def status() -> str:
+    """Query mutter's actual live state (not our own assumption) --
+    used for drift detection, since anything (Settings, another script,
+    a suspend/resume reprobe) can change the display config without
+    going through this tool."""
+    proxy = get_proxy()
+    result = proxy.call_sync("GetCurrentState", None, Gio.DBusCallFlags.NONE, -1, None)
+    _serial, _monitors, logical_monitors, _properties = result.unpack()
+    for _x, _y, _scale, _transform, _primary, mons, _lprops in logical_monitors:
+        if any(connector == "eDP-2" for connector, *_ in mons):
+            return "on"
+    return "off"
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in ("on", "off"):
-        print("usage: apply-screenpad.py on|off", file=sys.stderr)
+    if len(sys.argv) != 2 or sys.argv[1] not in ("on", "off", "status"):
+        print("usage: apply-screenpad.py on|off|status", file=sys.stderr)
         sys.exit(1)
-    apply(sys.argv[1] == "on")
+    if sys.argv[1] == "status":
+        print(status())
+    else:
+        apply(sys.argv[1] == "on")
