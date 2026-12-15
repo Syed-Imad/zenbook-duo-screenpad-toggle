@@ -130,10 +130,12 @@ files from `/etc/udev/rules.d/`, and remove the repo.
 
 ## 7. Known limitations
 
-- **Touchscreen on the second screen.** GNOME assigns a touchscreen to a
-  monitor by matching EDID vendor / product / serial. Both panels report the
-  same values (`SDC` / `0x419d` / `0x00000000`), so GNOME can't tell them apart
-  and sends all touch input to the first screen. Not yet solved.
+- **Touchscreen on the second screen (unsolved).** GNOME assigns a touchscreen
+  to a monitor by matching EDID vendor / product / serial. Both panels report
+  **byte-for-byte identical EDIDs** (`SDC` / `0x419d` / `0x00000000`), so GNOME
+  can't tell them apart and sends all touch input to the first screen. No
+  GNOME setting can fix this, because any setting matches both screens.
+  See "Touchscreen investigation" below.
 - **F8 alternates** direction rather than reading the window's real position.
 - **F12 (MyASUS)** and camera/other Windows-only features have no Linux
   equivalent.
@@ -141,3 +143,34 @@ files from `/etc/udev/rules.d/`, and remove the repo.
   or firmware may differ.
 - Over Bluetooth, the first key press after reconnecting can lag while the
   link settles.
+
+## 8. Touchscreen investigation (abandoned)
+
+Goal: make touches on the bottom screen land on the bottom screen.
+
+**Diagnosis.** `/sys/class/drm/card1-eDP-1/edid` and `card1-eDP-2/edid` have the
+same checksum. The two ELAN touch controllers (`04f3:425a`, `04f3:425b`) exist
+and work, but GNOME's `output` mapping key can only refer to
+`[vendor, product, serial]`, which is identical for both monitors.
+
+**Idea.** Give eDP-2 a different serial by overriding its EDID (patch bytes
+12–15 and fix the checksum at byte 127), then map each touchscreen to its
+monitor.
+
+**Tried (runtime, non-persistent).** Wrote the patched EDID to
+`/sys/kernel/debug/dri/<pci>/eDP-2/edid_override` and forced a re-probe
+(`echo detect > /sys/class/drm/card1-eDP-2/status`). No effect: with the `i915`
+driver the built-in panel's EDID is read once at boot and cached, so
+`edid_override` is never re-read, and this kernel has no `trigger_hotplug`.
+
+**Not tried (deliberately).** The boot-time route,
+`drm.edid_firmware=eDP-2:edid/<file>`, which needs the patched EDID in
+`/lib/firmware/edid/` and in the initramfs, a GRUB command-line change and a
+reboot. It's the only approach likely to work, but it changes boot
+configuration and a mistake can leave the screen black until the parameter is
+removed from GRUB, so it was left alone.
+
+**Cleanup.** The runtime override disappears on reboot (or immediately with
+`echo reset > .../edid_override`). The helper scripts and the generated EDID
+file were deleted and never committed. Nothing in `/boot`, `/etc/default/grub`
+or the initramfs was modified.
