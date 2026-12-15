@@ -56,6 +56,7 @@ doesn't work, which is most of what makes this hard — is in
 | `systemd/duo-keys.service` | User service that runs the keys daemon. |
 | `udev/*.rules` | Permissions so none of this needs root at runtime. |
 | `docs/KEYBOARD_AND_FN_KEYS.md` | Why the Fn row and backlight are dead on Linux, the protocol, install and what each key does. |
+| `docs/ROADMAP.md` | Other Zenbook Duo features still to get working (battery limit, sensors, pen, NPU, …), with what's been verified. |
 | `docs/EXPLAINED.md` | Every concept involved, explained from scratch: USB IDs, Wayland vs X11, D-Bus, Mutter's DisplayConfig API, edge- vs level-triggered systems, XDG autostart. |
 | `docs/BUILD_JOURNEY.md` | The chronological story of building this, including every dead end and what each one taught. |
 
