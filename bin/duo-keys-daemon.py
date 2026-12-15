@@ -108,17 +108,46 @@ def _schedule_close(delay=0.8):
     _close_timer.start()
 
 
-def set_brightness(device, delta_pct):
-    """Change a backlight by delta_pct of its max via systemd-logind (no root)."""
+MAIN_BL = "intel_backlight"            # top screen (eDP-1)
+SECOND_BL = "card1-eDP-2-backlight"    # bottom screen (eDP-2); asus_screenpad is a dud
+
+
+def _bl_read(device):
     base = f"/sys/class/backlight/{device}/"
+    return int(open(base + "brightness").read()), int(open(base + "max_brightness").read())
+
+
+def _bl_write(device, value):
+    """Set a backlight through systemd-logind (no root needed)."""
+    run("busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
+        "org.freedesktop.login1.Session", "SetBrightness", "ssu", "backlight", device, str(value))
+
+
+def set_brightness(device, delta_pct):
+    """Change a backlight by delta_pct of its max."""
     try:
-        cur = int(open(base + "brightness").read())
-        mx = int(open(base + "max_brightness").read())
+        cur, mx = _bl_read(device)
     except OSError:
         return
-    new = max(1, min(mx, cur + round(mx * delta_pct / 100)))
-    run("busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
-        "org.freedesktop.login1.Session", "SetBrightness", "ssu", "backlight", device, str(new))
+    _bl_write(device, max(1, min(mx, cur + round(mx * delta_pct / 100))))
+
+
+def _mirror_brightness():
+    """Keep the bottom screen at the top screen's brightness, so GNOME's slider and
+    auto-brightness move both. Polls one sysfs file; negligible cost."""
+    last = None
+    while True:
+        try:
+            cur, mx = _bl_read(MAIN_BL)
+            if cur != last:
+                cur2, mx2 = _bl_read(SECOND_BL)
+                target = max(1, round(cur / mx * mx2))
+                if target != cur2:
+                    _bl_write(SECOND_BL, target)
+                last = cur
+        except OSError:
+            pass  # bottom screen not present (e.g. docked)
+        time.sleep(0.4)
 
 
 # --- virtual keyboard (uinput) so F8 can press GNOME's move-to-monitor shortcut ---
@@ -175,7 +204,7 @@ def on_code(fd, code):
         osd(f"Keyboard backlight: {['off', 'low', 'medium', 'high'][lvl]}")
     elif code in (0x10, 0x20):  # brightness down / up (both screens)
         step = -5 if code == 0x10 else 5
-        for dev in ("intel_backlight", "asus_screenpad"):
+        for dev in (MAIN_BL, SECOND_BL):
             set_brightness(dev, step)
     elif code == 0x7C:  # mic mute
         run("wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle")
@@ -220,6 +249,7 @@ def session(path):
 
 def main():
     _uinput_open()  # create the virtual keyboard now so F8 responds instantly
+    threading.Thread(target=_mirror_brightness, daemon=True).start()
     while True:
         path = find_node()
         if path:

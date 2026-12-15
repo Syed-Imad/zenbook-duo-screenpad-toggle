@@ -90,7 +90,12 @@ Nothing touches the kernel, bootloader or initramfs.
   replaced (not stacked) if you press repeatedly; it closes about 0.8 s after
   the last press.
 - **F5 / F6** change brightness of both screens by 5%, using systemd-logind so
-  no root is needed.
+  no root is needed. The two screens have separate backlight devices:
+  `intel_backlight` (top) and `card1-eDP-2-backlight` (bottom). There is also an
+  `asus_screenpad` device, but it did not control the bottom screen on the
+  tested unit, so it is not used. The daemon also mirrors the top screen's
+  brightness onto the bottom one, so GNOME's brightness slider and
+  auto-brightness move both.
 - **F9** toggles microphone mute through WirePlumber (`wpctl`).
 - **F8** moves the focused window to the other screen by pressing GNOME's
   `Super+Shift+Up/Down` through a virtual keyboard. It alternates direction
