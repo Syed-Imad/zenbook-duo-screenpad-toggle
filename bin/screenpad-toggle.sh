@@ -36,6 +36,9 @@
 VENDOR_PRODUCT="0b05:1b2c"
 APPLY_SCRIPT="$HOME/.local/bin/apply-screenpad.py"
 LOG="$HOME/.local/state/screenpad-toggle.log"
+# Written by duo-keys-daemon.py (F12). Holds "on" or "off"; wins over the dock
+# state until the next genuine dock/undock transition clears it.
+OVERRIDE="$HOME/.local/state/screenpad-override"
 POLL_INTERVAL=2
 DEBOUNCE=1
 CORRECTION_COOLDOWN=5
@@ -71,6 +74,7 @@ while true; do
             # Genuine new transition -- reset the retry budget.
             correction_count=0
             gave_up_logged=0
+            rm -f "$OVERRIDE"
         fi
         last_state="$confirmed"
     fi
@@ -79,6 +83,7 @@ while true; do
     # matches what the current dock state implies.
     if [[ -n "$last_state" ]]; then
         if [[ "$last_state" == "on" ]]; then desired="off"; else desired="on"; fi
+        if [[ -f "$OVERRIDE" ]]; then desired="$(<"$OVERRIDE")"; fi
         actual="$("$APPLY_SCRIPT" status)"
         if [[ "$actual" != "$desired" ]]; then
             if (( correction_count >= MAX_CONSECUTIVE_CORRECTIONS )); then

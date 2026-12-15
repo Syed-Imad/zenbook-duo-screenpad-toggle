@@ -1,0 +1,11 @@
+[Unit]
+Description=Zenbook Duo keyboard Fn keys and backlight
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/myProjects/zenbook-duo-screenpad-toggle/bin/duo-keys-daemon.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target

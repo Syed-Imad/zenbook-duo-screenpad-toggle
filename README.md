@@ -8,6 +8,8 @@ on GNOME + Wayland, where the usual tools (`xrandr`, `autorandr`) don't work.
 compositor)?** Everything is explained from scratch in
 **[docs/EXPLAINED.md](docs/EXPLAINED.md)**.
 
+**Fn keys and keyboard backlight:** see [docs/KEYBOARD_AND_FN_KEYS.md](docs/KEYBOARD_AND_FN_KEYS.md).
+
 **Want the full story of how this was built** — including the dead ends,
 a data-corruption bug, and an incident that needed a logout to recover
 from? See **[docs/BUILD_JOURNEY.md](docs/BUILD_JOURNEY.md)**.
@@ -49,6 +51,11 @@ doesn't work, which is most of what makes this hard — is in
 | `bin/apply-screenpad.py` | Talks to Mutter over D-Bus. `on`/`off` apply the ScreenPad layout; `status` reads back the actual live state (used for drift detection). |
 | `bin/screenpad-toggle.sh` | The background daemon described above. Logs to `~/.local/state/screenpad-toggle.log`. |
 | `autostart/screenpad-toggle.desktop` | XDG autostart entry — starts the daemon on login. |
+| `bin/duo-keys-daemon.py` | Fn-row keys, keyboard backlight, F8/F11/F12 actions. Works docked (USB) and undocked (Bluetooth). See [docs/KEYBOARD_AND_FN_KEYS.md](docs/KEYBOARD_AND_FN_KEYS.md). |
+| `bin/kbd-backlight.py` | Command-line keyboard backlight control. |
+| `systemd/duo-keys.service` | User service that runs the keys daemon. |
+| `udev/*.rules` | Permissions so none of this needs root at runtime. |
+| `docs/KEYBOARD_AND_FN_KEYS.md` | Why the Fn row and backlight are dead on Linux, the protocol, install and what each key does. |
 | `docs/EXPLAINED.md` | Every concept involved, explained from scratch: USB IDs, Wayland vs X11, D-Bus, Mutter's DisplayConfig API, edge- vs level-triggered systems, XDG autostart. |
 | `docs/BUILD_JOURNEY.md` | The chronological story of building this, including every dead end and what each one taught. |
 
@@ -90,7 +97,7 @@ all specific to this exact laptop model. To adapt this project:
 
 ## Known issues
 
-None currently open. Development hit a confirmation-dialog flash and a
+The touchscreen on the second screen is sent to the first (both panels report identical EDID data) — see [docs/KEYBOARD_AND_FN_KEYS.md](docs/KEYBOARD_AND_FN_KEYS.md#7-known-limitations). Otherwise none currently open. Development hit a confirmation-dialog flash and a
 Mutter state-corruption bug, both traced to the same root cause (an
 unnecessary D-Bus call) and resolved — see
 [docs/BUILD_JOURNEY.md](docs/BUILD_JOURNEY.md) for the full story.

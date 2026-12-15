@@ -1,0 +1,6 @@
+# Let the logged-in user talk to the Zenbook Duo detachable keyboard's HID
+# interfaces (needed to set the backlight and read Fn keys without root).
+# Docked (USB, 0b05:1b2c):
+KERNEL=="hidraw*", ATTRS{idVendor}=="0b05", ATTRS{idProduct}=="1b2c", TAG+="uaccess"
+# Undocked (Bluetooth, 0b05:1b2d):
+KERNEL=="hidraw*", KERNELS=="0005:0B05:1B2D.*", TAG+="uaccess"
